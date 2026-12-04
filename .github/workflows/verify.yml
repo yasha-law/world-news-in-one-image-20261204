@@ -1,0 +1,33 @@
+name: entry-check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Generate the entry twice (vendored wheel, no pip install)
+        run: |
+          MAKEFUN_OUTPUT_DIR=/tmp/first python3 main.py
+          MAKEFUN_OUTPUT_DIR=/tmp/second python3 main.py
+      - name: Determinism, size and format checks
+        run: |
+          cmp /tmp/first/entry.png /tmp/second/entry.png
+          test "$(stat -c %s /tmp/first/entry.png)" -le 1048576
+          python3 - <<'PY'
+          import struct
+          # Pure-stdlib PNG check: magic bytes + IHDR dimensions.
+          with open("/tmp/first/entry.png", "rb") as f:
+              head = f.read(33)
+          assert head[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+          assert head[12:16] == b"IHDR", "no IHDR chunk"
+          w, h = struct.unpack(">II", head[16:24])
+          assert (w, h) == (1024, 1024), (w, h)
+          print("entry.png OK: 1024x1024 PNG")
+          PY
